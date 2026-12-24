@@ -1,0 +1,39 @@
+{
+  "name": "liberia-education-dashboard",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Education data dashboard for Liberia: enrollment, attendance, exams, dropouts, teachers and learning gaps.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "seed": "node server/seed.ts",
+    "create-admin": "node server/create-admin.ts",
+    "dev": "node --watch server/index.ts & vite",
+    "build": "vite build",
+    "start": "node server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@fontsource-variable/public-sans": "^5.3.1",
+    "better-sqlite3": "^13.2.0",
+    "compression": "^1.8.2",
+    "express": "^5.3.0",
+    "pdfkit": "^0.21.0",
+    "preact": "^11.3.0",
+    "read-excel-file": "^9.3.32",
+    "write-excel-file": "^4.1.23"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/compression": "^1.8.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/pdfkit": "^0.17.7",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
