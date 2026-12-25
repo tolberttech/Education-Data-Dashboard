@@ -35,6 +35,7 @@ The server applies these limits to every page, export, template and upload (`rea
 
 - **Attendance**: pupil-days present ÷ pupil-days expected.
 - **Pass rate**: exam papers passed ÷ papers sat, across subjects.
+- **National exams (WAEC)**: LPSCE, LJHSCE and WASSCE, held yearly and stored under Semester 2. They are kept apart from the semester pass rate and do not affect a school's status. For WASSCE, the share with five or more credits, including English and Mathematics, is shown separately from the pass rate.
 - **Dropout rate**: pupils who left in the term ÷ pupils enrolled in the term.
 - **Pupils per teacher**: pupils ÷ teachers, only for schools that reported both. Teachers are not recorded by grade, so the grade filter does not change it.
 - **Change on last year**: compared with the same semester one year earlier.

@@ -1,7 +1,7 @@
-import { REASONS, REPORTS, SCHOOL_MONTHS, MONTHS, SUBJECTS, TARGETS, gradeName, type ReportKey } from '../shared/config.ts'
+import { NATIONAL_EXAMS, REASONS, REPORTS, SCHOOL_MONTHS, MONTHS, SUBJECTS, TARGETS, gradeName, type ReportKey } from '../shared/config.ts'
 import { HttpError, type User } from './auth.ts'
 import { isDemo, termLabel, type DB } from './db.ts'
-import { areaRows, flagText, priority, schoolRows, viewData, type Filter, type Metrics } from './metrics.ts'
+import { areaRows, flagText, nationalExams, priority, schoolRows, viewData, type Filter, type Metrics } from './metrics.ts'
 
 export type Fmt = 'text' | 'int' | 'pct' | 'dec' | 'gap'
 export type Column = { key: string; label: string; fmt: Fmt; wide?: boolean }
@@ -47,6 +47,12 @@ export function buildReport(db: DB, user: User, key: ReportKey, f: Filter): Repo
   const schools = () => schoolRows(db, f).map((s) => ({ ...s, status: s.enrolled == null ? 'No data' : s.flags.length >= 2 ? 'Needs support' : s.flags.length ? 'Watch' : 'On track', issues: flagText(s.flags) }))
   const rate = [c('attendance', 'Attendance', 'pct'), c('passRate', 'Pass rate', 'pct'), c('dropoutRate', 'Dropout rate', 'pct'), c('ptr', 'Pupils per teacher', 'dec')]
   const people = [c('enrolled', 'Pupils'), c('girls', 'Girls'), c('boys', 'Boys')]
+  const national = () => {
+    const w = nationalExams(db, f)
+    const main = section(`National exams (WAEC), ${w.year ?? 'no sitting yet'}`, [c('name', 'Exam', 'text', true), c('sat', 'Sat'), c('passed', 'Passed'), c('passRate', 'Pass rate', 'pct'), c('passGirls', 'Girls', 'pct'), c('passBoys', 'Boys', 'pct'), c('creditRate', '5 credits', 'pct')], w.rows.map((r) => ({ ...r, creditRate: r.exam === 'WASSCE' ? r.creditRate : 'WASSCE only' })), { note: 'Results of the latest yearly sitting. "5 credits" is five or more WASSCE credits, including English and Mathematics.' })
+    const exams = NATIONAL_EXAMS.filter((e) => !f.grades || f.grades.includes(e.grade))
+    return w.areas.length && w.rows.length ? [main, section(`National exam pass rate by ${level.toLowerCase()}`, [name, ...exams.map((e) => c(e.code, e.name, 'pct'))], w.areas)] : [main]
+  }
   let sections: Section[] = []
 
   if (key === 'summary') {
@@ -77,6 +83,7 @@ export function buildReport(db: DB, user: User, key: ReportKey, f: Filter): Repo
       section(`Pass rate by ${level.toLowerCase()}`, [name, ...gap], areas, { chart: { key: 'passRate', target: TARGETS.passRate } }),
       section('Pass rate by subject', [c('subject', 'Subject', 'text', true), ...gap], v.subjects),
       section('Pass rate by grade and subject', [c('grade', 'Grade', 'text'), ...SUBJECTS.map((s) => c(s, s, 'pct'))], [...new Set(v.grid.map((g) => g.grade))].sort((a, b) => a - b).map((g) => ({ grade: gradeName(g), ...Object.fromEntries(v.grid.filter((x) => x.grade === g).map((x) => [x.subject, x.passRate])) }))),
+      ...national(),
       section('Urban and rural schools', [c('name', 'Setting', 'text', true), c('schools', 'Schools'), ...gap], v.setting),
       section('Ownership', [c('name', 'Ownership', 'text', true), c('schools', 'Schools'), ...gap], v.ownership),
     ]
@@ -107,6 +114,7 @@ export function buildReport(db: DB, user: User, key: ReportKey, f: Filter): Repo
       { title: 'Compared with the county and the country', columns: [c('measure', 'Measure', 'text', true), c('school', 'This school', 'text'), c('county', `${v.profile.county} County`, 'text'), c('national', 'Liberia', 'text')], rows: cmp.map(([label, k, fmt]) => ({ measure: label, school: show(now[k], fmt), county: show(v.county[k], fmt), national: show(v.national[k], fmt) })) },
       section('Results by grade', [c('label', 'Grade', 'text'), ...people, c('attendance', 'Attendance', 'pct'), c('passRate', 'Pass rate', 'pct'), c('dropoutRate', 'Dropout rate', 'pct')], v.grades),
       section('Results by subject', [c('subject', 'Subject', 'text', true), c('passRate', 'Pass rate', 'pct'), c('passGirls', 'Girls', 'pct'), c('passBoys', 'Boys', 'pct'), c('average', 'Average mark', 'dec')], v.subjects, { chart: { key: 'passRate', target: TARGETS.passRate } }),
+      ...national(),
       section('Reasons for dropping out', [c('name', 'Reason', 'text', true), c('pupils', 'Pupils')], REASONS.map((r) => v.reasons.find((x) => x.name === r)).filter((r) => r != null)),
     ]
   }

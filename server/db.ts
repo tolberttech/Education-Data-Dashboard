@@ -37,6 +37,12 @@ CREATE TABLE IF NOT EXISTS exams (
   girls_sat INTEGER NOT NULL, boys_sat INTEGER NOT NULL, girls_passed INTEGER NOT NULL, boys_passed INTEGER NOT NULL,
   girls_average REAL, boys_average REAL,
   PRIMARY KEY (term_id, school_id, grade, subject)) WITHOUT ROWID;
+-- WAEC exams, held once a year and stored under Semester 2. Credits apply to WASSCE only; NULL means not reported.
+CREATE TABLE IF NOT EXISTS national_exams (
+  school_id INTEGER NOT NULL REFERENCES schools(id), term_id INTEGER NOT NULL REFERENCES terms(id), exam TEXT NOT NULL,
+  girls_sat INTEGER NOT NULL, boys_sat INTEGER NOT NULL, girls_passed INTEGER NOT NULL, boys_passed INTEGER NOT NULL,
+  girls_credit INTEGER, boys_credit INTEGER,
+  PRIMARY KEY (term_id, school_id, exam)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS teachers (
   school_id INTEGER NOT NULL REFERENCES schools(id), term_id INTEGER NOT NULL REFERENCES terms(id),
   teachers_female INTEGER NOT NULL, teachers_male INTEGER NOT NULL, qualified INTEGER NOT NULL,

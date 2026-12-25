@@ -2,7 +2,7 @@
   color-scheme: light dark;
   --page: #f2f5f9; --surface: #ffffff; --ink: #15223a; --soft: #56637a; --rule: #dbe2ec; --line: #c3ccda; --field: #8894a8;
   --brand: #10264d; --action: #1f56a8; --action-ink: #ffffff; --wash: #e9f0fa;
-  --c1: #2a63b8; --c2: #e0762a; --ghost: #97a3b6;
+  --c1: #2a63b8; --c2: #e0762a; --c3: #0f9d8a; --ghost: #97a3b6;
   --s0: #dbe7f7; --s1: #a9c6ec; --s2: #6d9bdb; --s3: #3a70bd; --s4: #1c478c; --s-ink-lo: #15223a; --s-ink-hi: #ffffff; --s2-ink: #0c1830;
   --bad: #b3261e; --bad-mark: #d23a35; --warn-mark: #f0a81c; --good: #1b6b35; --bad-wash: #fcebea; --warn-wash: #fdf3dc; --good-wash: #e6f3ea;
   --font: 'Public Sans Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -11,7 +11,7 @@
   :root {
     --page: #0c1322; --surface: #141d2e; --ink: #e8edf6; --soft: #a3aec1; --rule: #263248; --line: #3b4861; --field: #6b7890;
     --brand: #0a1020; --action: #8fb8f5; --action-ink: #0b1730; --wash: #1c2942;
-    --c1: #4f8fe6; --c2: #e07a35; --ghost: #7b879c;
+    --c1: #4f8fe6; --c2: #e07a35; --c3: #12a58f; --ghost: #7b879c;
     --s0: #1c3154; --s1: #264b86; --s2: #3a6fbe; --s3: #6da0e6; --s4: #b3d0f7; --s-ink-lo: #ffffff; --s-ink-hi: #0b1730; --s2-ink: #ffffff;
     --bad: #ff9c94; --bad-mark: #e5544e; --warn-mark: #f0b13a; --good: #7fd09a; --bad-wash: #3a1d22; --warn-wash: #382c14; --good-wash: #16301f;
   }
@@ -87,7 +87,7 @@ input[type='file'] { padding: .4rem; }
 .loading, .empty { color: var(--soft); padding: 1.5rem 0; }
 .problem { max-width: 32rem; display: grid; gap: .75rem; justify-items: start; }
 .saved { background: var(--wash); border-radius: 6px; padding: .625rem .875rem; margin: 0 0 1rem; font-size: .875rem; }
-.saved .link { padding: 0 0 0 .5rem; }
+.saved.credit { margin: 1rem 0 0; } .saved .link { padding: 0 0 0 .5rem; }
 .menu { position: relative; } .menu summary { list-style: none; cursor: pointer; } .menu summary::-webkit-details-marker { display: none; }
 .menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .375rem; box-shadow: 0 8px 24px rgba(10, 20, 45, .16); }
 .menu a { display: block; padding: .625rem .75rem; border-radius: 5px; color: var(--soft); text-decoration: none; font-size: .875rem; } .menu a b { color: var(--ink); } .menu a:hover { background: var(--wash); }
@@ -178,6 +178,7 @@ thead button, thead a { background: none; border: 0; padding: .25rem 0; color: i
 @media (max-width: 1099px) { .lead > .stack { display: contents; } .lead > .stack:first-child > .card:last-child { order: 1; } }
 
 /* ---------- Wider screens ---------- */
+@media (max-width: 599px) { th, td { padding-left: .375rem; padding-right: .375rem; } }
 @media (min-width: 600px) {
   main { padding: 1.5rem 1.5rem 2.5rem; } .strip, .filters-toggle { padding-left: 1.5rem; padding-right: 1.5rem; } .card { padding: 1.25rem; }
   .map-pick { flex-wrap: wrap; margin: 0 0 .75rem; padding: 0; }

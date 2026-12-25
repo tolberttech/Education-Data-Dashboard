@@ -1,4 +1,4 @@
-import { FLAG_LABEL, GRADE_GROUPS, TARGETS, gradeName, type FlagKey } from '../shared/config.ts'
+import { FLAG_LABEL, GRADE_GROUPS, NATIONAL_EXAMS, TARGETS, gradeName, type FlagKey } from '../shared/config.ts'
 import { HttpError, type User } from './auth.ts'
 import { termLabel, yearLabel, type DB, type Term } from './db.ts'
 
@@ -218,6 +218,37 @@ function subjectGrid(db: DB, f: Filter) {
 const subjects = (db: DB, f: Filter) => [...agg(db, f, 'subject')].map(([subject, m]) => ({ subject, passRate: m.passRate, passGirls: m.passGirls, passBoys: m.passBoys, genderGap: m.genderGap, average: m.average }))
 const reasons = (db: DB, f: Filter) =>
   db.prepare(`SELECT reason AS name, SUM(pupils) AS pupils FROM dropout_reasons t JOIN school_v s ON s.id = t.school_id WHERE t.term_id = ${f.term.id} AND ${areaSql(f)} GROUP BY 1 HAVING pupils > 0 ORDER BY 2 DESC`).all() as { name: string; pupils: number }[]
+
+export type NationalRow = { exam: string; name: string; sat: number; passed: number; passRate: number | null; passGirls: number | null; passBoys: number | null; genderGap: number | null; credit: number | null; creditRate: number | null }
+/** WAEC results for the latest sitting up to the chosen term. They are yearly, so Semester 1 shows the year before. */
+export function nationalExams(db: DB, f: Filter) {
+  const sittings = terms(db).filter((t) => t.semester === 2 && t.seq <= f.term.seq).slice(-4)
+  const latest = sittings.at(-1)
+  const exams = NATIONAL_EXAMS.filter((e) => !f.grades || f.grades.includes(e.grade))
+  if (!latest || !exams.length) return { year: latest ? yearLabel(latest.year_start) : null, rows: [] as NationalRow[], years: [], areas: [] }
+  const query = (group: string, ids: number[]) => db.prepare(`SELECT ${group} AS k, t.term_id AS term, t.exam, SUM(girls_sat) gs, SUM(boys_sat) bs, SUM(girls_passed) gp, SUM(boys_passed) bp,
+      SUM(girls_credit + boys_credit) credit, SUM(CASE WHEN girls_credit IS NOT NULL AND boys_credit IS NOT NULL THEN girls_sat + boys_sat END) credit_sat
+    FROM national_exams t JOIN school_v s ON s.id = t.school_id WHERE t.term_id IN (${ids.join(',')}) AND ${areaSql(f)} GROUP BY 1, 2, 3`).all() as
+    { k: number; term: number; exam: string; gs: number; bs: number; gp: number; bp: number; credit: number | null; credit_sat: number | null }[]
+  const totals = query('0', sittings.map((t) => t.id))
+  const rows = exams.flatMap((e): NationalRow[] => {
+    const r = totals.find((x) => x.term === latest.id && x.exam === e.code)
+    if (!r) return []
+    const passGirls = pct(r.gp, r.gs), passBoys = pct(r.bp, r.bs)
+    return [{ exam: e.code, name: e.name, sat: r.gs + r.bs, passed: r.gp + r.bp, passRate: pct(r.gp + r.bp, r.gs + r.bs), passGirls, passBoys,
+      genderGap: passGirls == null || passBoys == null ? null : Math.round((passGirls - passBoys) * 10) / 10, credit: r.credit, creditRate: r.credit_sat ? pct(r.credit, r.credit_sat) : null }]
+  })
+  const rate = (r?: { gs: number; bs: number; gp: number; bp: number }) => (r ? pct(r.gp + r.bp, r.gs + r.bs) : null)
+  const years = sittings.map((t) => ({ label: yearLabel(t.year_start), ...Object.fromEntries(exams.map((e) => [e.code, rate(totals.find((x) => x.term === t.id && x.exam === e.code))])) }))
+  const level = f.school ? null : f.district ? 'school' : f.county ? 'district' : 'county'
+  let areas: { id: number; name: string; level: string; [exam: string]: string | number | null }[] = []
+  if (level) {
+    const found = query(GROUPS[level], [latest.id])
+    const names = db.prepare(`SELECT DISTINCT ${level === 'school' ? 'id, name' : `${level}_id AS id, ${level} AS name`} FROM school_v s WHERE ${areaSql(f)} ORDER BY 2`).all() as { id: number; name: string }[]
+    areas = names.map((a) => ({ ...a, level, ...Object.fromEntries(exams.map((e) => [e.code, rate(found.find((x) => x.k === a.id && x.exam === e.code))])) })).filter((a) => level !== 'school' || exams.some((e) => (a as Record<string, unknown>)[e.code] != null))
+  }
+  return { year: yearLabel(latest.year_start), rows, years, areas }
+}
 const sameTermLastYear = (db: DB, f: Filter) => terms(db).find((t) => t.seq === f.term.seq - 2)
 
 type Insight = { tone: 'bad' | 'watch' | 'good'; title: string; detail: string; view: string; go?: Record<string, number> }
@@ -284,13 +315,13 @@ export function viewData(db: DB, user: User, view: ViewName, f: Filter) {
   }
   if (view === 'enrollment') return { ...base, areas: areaRows(db, f), grades: byGrade(db, f), ownership: byKind(db, f, 'ownership'), setting: byKind(db, f, 'setting') }
   if (view === 'attendance') return { ...base, areas: areaRows(db, f), grades: byGrade(db, f), months: months(db, f), lowest: f.school ? [] : schoolRows(db, f).filter((s) => s.attendance != null).sort((a, b) => a.attendance! - b.attendance!).slice(0, 10) }
-  if (view === 'exams') return { ...base, areas: areaRows(db, f), subjects: subjects(db, f), grid: subjectGrid(db, f), ownership: byKind(db, f, 'ownership'), setting: byKind(db, f, 'setting') }
+  if (view === 'exams') return { ...base, areas: areaRows(db, f), subjects: subjects(db, f), grid: subjectGrid(db, f), waec: nationalExams(db, f), ownership: byKind(db, f, 'ownership'), setting: byKind(db, f, 'setting') }
   if (view === 'dropout') return { ...base, areas: areaRows(db, f), grades: byGrade(db, f), reasons: reasons(db, f), highest: f.school ? [] : schoolRows(db, f).filter((s) => s.dropoutRate).sort((a, b) => b.dropoutRate! - a.dropoutRate!).slice(0, 10) }
   if (view === 'teachers') return { ...base, areas: areaRows(db, f), setting: byKind(db, f, 'setting'), ownership: byKind(db, f, 'ownership') }
   const s = db.prepare('SELECT * FROM school_v WHERE id = ?').get(f.school) as SchoolRow
   return {
     ...base, profile: s, flags: flagsFor(now), county: total(db, { ...f, school: undefined, district: undefined }), canEdit: inScope(user, s),
-    grades: byGrade(db, f), subjects: subjects(db, f), months: months(db, f), reasons: reasons(db, f),
+    waec: nationalExams(db, f), grades: byGrade(db, f), subjects: subjects(db, f), months: months(db, f), reasons: reasons(db, f),
   }
 }
 

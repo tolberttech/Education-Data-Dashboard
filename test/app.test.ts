@@ -150,6 +150,29 @@ test('only the Ministry can change the school register, and it can add districts
   await call('demo.ministry', `/uploads/${r.body.id}/import`, { method: 'POST' })
   assert.equal(one<any>("SELECT district FROM school_v WHERE emis_code = 'NEW-1'").district, 'Brand New District')
 })
+test('national exams are kept apart, yearly, and credits are never confused with passes', async () => {
+  const s = one<any>('SELECT id, emis_code c FROM schools WHERE highest_grade = 12 LIMIT 1')
+  const row = (t: string, e: string, rest: string) => `${s.c},${t},${e},${rest}`
+  const head = 'emis_code,term,exam,girls_sat,boys_sat,girls_passed,boys_passed,girls_credit,boys_credit\n'
+  const before = (await call('demo.ministry', `/view/exams?school=${s.id}`)).body
+  const bad = await upload('demo.ministry', 'national_exams', head + [row('2025-S1', 'WASSCE', '10,10,5,5,,'), row('2025-S2', 'LJHSCE', '10,10,5,5,1,1'), row('2025-S2', 'WASSCE', '10,10,5,5,6,1'), row('2025-S2', 'WASSCE', '10,10,5,5,1,'), row('2025-S2', 'SAT', '1,1,1,1,,')].join('\n'))
+  assert.deepEqual([bad.body.ok, bad.body.bad], [0, 5])
+  const good = await upload('demo.ministry', 'national_exams', head + [row('2025-S2', 'WASSCE', '10,30,5,15,1,1'), row('2025-S2', 'LJHSCE', '10,10,9,9,,')].join('\n'))
+  assert.equal(good.body.ok, 2)
+  await call('demo.ministry', `/uploads/${good.body.id}/import`, { method: 'POST' })
+  const v = (await call('demo.ministry', `/view/exams?school=${s.id}`)).body
+  const w = v.waec.rows.find((r: any) => r.exam === 'WASSCE')
+  assert.deepEqual([w.sat, w.passRate, w.creditRate], [40, 50, 5])
+  assert.equal(v.waec.rows.find((r: any) => r.exam === 'LJHSCE').creditRate, null, 'not reported is not zero')
+  assert.equal(v.now.passRate, before.now.passRate, 'the semester pass rate does not change')
+  assert.equal((await call('demo.ministry', '/view/exams?term=2025-S1')).body.waec.year, '2024/25')
+  assert.deepEqual((await call('demo.ministry', '/view/exams?grade=9')).body.waec.rows.map((r: any) => r.exam), ['LJHSCE'])
+  const all = (await call('demo.ministry', '/view/exams')).body.waec
+  const sum = one<any>("SELECT SUM(girls_sat + boys_sat) n FROM national_exams n JOIN terms t ON t.id = n.term_id WHERE t.code = '2025-S2' AND exam = 'WASSCE'").n
+  assert.equal(all.rows.find((r: any) => r.exam === 'WASSCE').sat, sum); assert.equal(all.areas.length, 15)
+  assert.equal((await call('demo.ministry', '/template/national_exams.xlsx?term=2025-S1')).status, 400)
+  assert.ok((await readSheet((await call('demo.county', '/template/national_exams.xlsx')).body)).length > 1)
+})
 test('damaged and wrong files are refused politely', async () => {
   for (const [body, status] of [['', 400], ['hello', 400], [Buffer.from('PK\x03\x04garbage'), 400], [Buffer.from('d0cf11e0a1b11ae1', 'hex'), 400], ['emis_code,term\n1,2', 400]] as const) {
     const r = await upload('demo.ministry', 'enrollment', body as string); assert.equal(r.status, status); assert.ok(r.body.error)

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { KINDS, MONTHS, REASONS, SUBJECTS, canUpload, gradeName, termMonths, type Kind } from '../../../shared/config.ts'
+import { KINDS, MONTHS, NATIONAL_EXAMS, REASONS, SUBJECTS, canUpload, gradeName, termMonths, type Kind } from '../../../shared/config.ts'
 import type { ViewProps } from '../App.tsx'
 import { useSchools } from '../components/Filters.tsx'
 import { ApiError, OFFLINE, api, fmt, go, href, outbox, sendOutbox, useData, when, type SchoolOption } from '../lib.ts'
@@ -61,6 +61,7 @@ function FileUpload({ session, onSent }: { session: ViewProps['session']; onSent
   }
   const p = state.preview
   const template = (ext: string) => href(`/api/template/${kind}.${ext}`, kind === 'schools' ? {} : { term, county })
+  const wrongTerm = kind === 'national_exams' && session.terms.find((t) => t.code === term)?.semester !== 2
   const needCounty = wide && kind !== 'schools' && !county
   return (
     <section class="card wide">
@@ -82,7 +83,7 @@ function FileUpload({ session, onSent }: { session: ViewProps['session']; onSent
             <div class="row"><KindSelect session={session} value={kind} onChange={(k) => { setKind(k); set({ step: 'pick' }) }} />{kind !== 'schools' && <TermSelect session={session} value={term} onChange={setTerm} />}
               {wide && kind !== 'schools' && <label>County<select value={county} onChange={(e) => setCounty(e.currentTarget.value)}><option value="">Choose a county</option>{session.counties.map((c) => <option value={String(c.id)}>{c.name}</option>)}</select></label>}</div></li>
           <li><h2>Fill in the template</h2><p class="note">{kind === 'schools' ? 'The template has the right column names.' : 'The template already lists your schools and grades. Leave a row empty to skip it.'}</p>
-            {needCounty ? <p class="note">Choose a county to get its template.</p> : <div class="row"><a class="button" download href={template('xlsx')}>Excel template</a><a class="button" download href={template('csv')}>CSV template</a></div>}</li>
+            {wrongTerm ? <p class="note">National exams are held once a year. Choose a Semester 2 term.</p> : needCounty ? <p class="note">Choose a county to get its template.</p> : <div class="row"><a class="button" download href={template('xlsx')}>Excel template</a><a class="button" download href={template('csv')}>CSV template</a></div>}</li>
           <li><h2>Upload it</h2>
             <div class="row"><label>Excel (.xlsx) or CSV file, up to 8 MB<input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => { setFile(e.currentTarget.files?.[0] ?? null); set({ step: 'pick' }) }} /></label></div>
             {state.error && <p class="error" role="alert">{state.error}</p>}
@@ -99,6 +100,7 @@ function rowsFor(kind: Kind, s: SchoolOption, semester: number, month: number, s
   const grades = Array.from({ length: s.hi - s.lo + 1 }, (_, i) => s.lo + i)
   if (kind === 'teachers') return [{ key: 'all', title: 'Whole school', ids: {} }]
   if (kind === 'dropout_reasons') return REASONS.map((r) => ({ key: r, title: r, ids: { reason: r } }))
+  if (kind === 'national_exams') return NATIONAL_EXAMS.filter((e) => grades.includes(e.grade)).map((e) => ({ key: e.code, title: e.name, ids: { exam: e.code } }))
   const m = termMonths(semester).includes(month) ? month : termMonths(semester)[0]
   return grades.filter((g) => kind !== 'exams' || g > 0).map((g) => ({ key: String(g), title: gradeName(g), ids: { grade: g || 'ECE', ...(kind === 'attendance' ? { month: m } : {}), ...(kind === 'exams' ? { subject } : {}) } }))
 }
@@ -135,7 +137,7 @@ function Form({ session, params, onSent }: { session: ViewProps['session']; para
     if (touched || !saved.data) return
     const v: Record<string, Values> = {}
     for (const r of rows) {
-      const hit = saved.data.find((x) => (kind === 'teachers' ? true : kind === 'dropout_reasons' ? x.reason === r.key : String(x.grade) === r.key && (kind !== 'attendance' || x.month === useMonth) && (kind !== 'exams' || x.subject === subject)))
+      const hit = saved.data.find((x) => (kind === 'teachers' ? true : kind === 'dropout_reasons' ? x.reason === r.key : kind === 'national_exams' ? x.exam === r.key : String(x.grade) === r.key && (kind !== 'attendance' || x.month === useMonth) && (kind !== 'exams' || x.subject === subject)))
       if (hit) v[r.key] = Object.fromEntries(cols.map((c) => [c.key, hit[c.key] == null ? '' : String(hit[c.key])]))
     }
     setValues(v)
@@ -175,11 +177,11 @@ function Form({ session, params, onSent }: { session: ViewProps['session']; para
         {kind === 'attendance' && <label>Month<select value={String(useMonth)} onChange={(e) => setMonth(Number(e.currentTarget.value))}>{termMonths(semester).map((m) => <option value={String(m)}>{MONTHS[m - 1]}</option>)}</select></label>}
         {kind === 'exams' && <label>Subject<select value={subject} onChange={(e) => setSubject(e.currentTarget.value)}>{SUBJECTS.map((s) => <option value={s}>{s}</option>)}</select></label>}
       </div>
-      {!school ? <p class="empty">{picked && about.busy ? 'Loading the school…' : picked ? about.error : 'Choose a school to start.'}</p> : <>
+      {!school ? <p class="empty">{picked && about.busy ? 'Loading the school…' : picked ? about.error : 'Choose a school to start.'}</p> : kind === 'national_exams' && semester !== 2 ? <p class="empty">National exams are held once a year. Choose a Semester 2 term.</p> : !rows.length ? <p class="empty">This school does not teach grades 6, 9 or 12, so it has no national exams.</p> : <>
         <p class="note">{kind === 'attendance' ? 'Pupil-days are pupils multiplied by school days. 30 pupils over 20 days is 600. ' : ''}{touched ? 'Your changes are kept on this device until you send them.' : saved.data?.length ? 'These are the figures already saved. Change any that are wrong.' : 'Leave a row empty to skip it.'}</p>
         <div class="entry-rows">{rows.map((r) => { const i = filled.indexOf(r); return (
           <fieldset><legend>{r.title}</legend>
-            {cols.map((c) => { const err = i >= 0 ? errorFor(i, c.key) : undefined, id = `${r.key}-${c.key}`; return <label class={err ? 'bad' : ''}>{c.label}<input id={id} inputMode={c.type === 'num' ? 'decimal' : 'numeric'} autoComplete="off" value={values[r.key]?.[c.key] ?? ''} aria-invalid={!!err} aria-describedby={err ? id + '-e' : undefined} onInput={(e) => type(r.key, c.key, e.currentTarget.value)} />{err && <small id={id + '-e'}>{err}</small>}</label> })}
+            {cols.filter((c) => r.key === 'WASSCE' || !c.key.endsWith('_credit')).map((c) => { const err = i >= 0 ? errorFor(i, c.key) : undefined, id = `${r.key}-${c.key}`; return <label class={err ? 'bad' : ''}>{c.label}<input id={id} inputMode={c.type === 'num' ? 'decimal' : 'numeric'} autoComplete="off" value={values[r.key]?.[c.key] ?? ''} aria-invalid={!!err} aria-describedby={err ? id + '-e' : undefined} onInput={(e) => type(r.key, c.key, e.currentTarget.value)} />{err && <small id={id + '-e'}>{err}</small>}</label> })}
           </fieldset>) })}</div>
         <div class="send-bar"><button class="button primary" disabled={state.busy}>{state.busy ? 'Sending…' : 'Send figures'}</button>{touched && <button type="button" class="button" onClick={() => { if (confirm('Go back to the saved figures? Your changes will be lost.')) { clear(); set({}) } }}>Undo changes</button>}
           <p role="status" class={state.tone === 'bad' ? 'error' : 'ok'}>{state.message}</p></div>

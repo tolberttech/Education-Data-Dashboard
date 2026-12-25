@@ -26,6 +26,12 @@ export const FLAG_LABEL: Record<FlagKey, string> = {
 }
 
 export const SUBJECTS = ['English', 'Mathematics', 'Science', 'Social Studies']
+/** National exams set by WAEC, once a year at the end of Semester 2. */
+export const NATIONAL_EXAMS = [
+  { code: 'LPSCE', grade: 6, name: 'LPSCE (Grade 6)' },
+  { code: 'LJHSCE', grade: 9, name: 'LJHSCE (Grade 9)' },
+  { code: 'WASSCE', grade: 12, name: 'WASSCE (Grade 12)' },
+]
 export const REASONS = ['Cost of schooling', 'Work or farming', 'Distance to school', 'Pregnancy or marriage', 'Illness', 'Family moved', 'Other']
 export const OWNERSHIP = ['Public', 'Private', 'Faith-based', 'Community']
 export const SETTINGS = ['Urban', 'Rural']
@@ -45,7 +51,7 @@ export const GRADE_GROUPS: Record<string, { label: string; grades: number[] }> =
 export type Col = { key: string; label: string; type: 'id' | 'text' | 'int' | 'num' | 'bool'; optional?: boolean }
 const id = (key: string, label: string): Col => ({ key, label, type: 'id' })
 const int = (key: string, label: string, optional = false): Col => ({ key, label, type: 'int', optional })
-export type Kind = 'enrollment' | 'attendance' | 'exams' | 'teachers' | 'dropout_reasons' | 'schools'
+export type Kind = 'enrollment' | 'attendance' | 'exams' | 'national_exams' | 'teachers' | 'dropout_reasons' | 'schools'
 export const KINDS: Record<Kind, { label: string; hint: string; cols: Col[] }> = {
   enrollment: {
     label: 'Enrollment, dropouts and transfers',
@@ -58,9 +64,14 @@ export const KINDS: Record<Kind, { label: string; hint: string; cols: Col[] }> =
     cols: [id('emis_code', 'EMIS code'), id('term', 'Term'), id('month', 'Month'), id('grade', 'Grade'), int('days_expected', 'Pupil-days expected'), int('days_present', 'Pupil-days present')],
   },
   exams: {
-    label: 'Exam results',
+    label: 'Semester exam results',
     hint: 'One row for each school, term, grade and subject.',
     cols: [id('emis_code', 'EMIS code'), id('term', 'Term'), id('grade', 'Grade'), id('subject', 'Subject'), int('girls_sat', 'Girls sat'), int('boys_sat', 'Boys sat'), int('girls_passed', 'Girls passed'), int('boys_passed', 'Boys passed'), { key: 'girls_average', label: 'Girls average mark', type: 'num', optional: true }, { key: 'boys_average', label: 'Boys average mark', type: 'num', optional: true }],
+  },
+  national_exams: {
+    label: 'National exams (WAEC)',
+    hint: 'One row for each school and exam. Use the Semester 2 term of the school year. Credit means five or more WASSCE credits, including English and Mathematics.',
+    cols: [id('emis_code', 'EMIS code'), id('term', 'Term'), id('exam', 'Exam'), int('girls_sat', 'Girls sat'), int('boys_sat', 'Boys sat'), int('girls_passed', 'Girls passed'), int('boys_passed', 'Boys passed'), int('girls_credit', 'Girls with 5 credits (WASSCE)', true), int('boys_credit', 'Boys with 5 credits (WASSCE)', true)],
   },
   teachers: {
     label: 'Teachers',

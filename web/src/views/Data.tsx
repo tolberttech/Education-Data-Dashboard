@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { MONTHS, SCHOOL_MONTHS, SUBJECTS, TARGETS, gradeName, type FlagKey } from '../../../shared/config.ts'
+import { MONTHS, NATIONAL_EXAMS, SCHOOL_MONTHS, SUBJECTS, TARGETS, gradeName, type FlagKey } from '../../../shared/config.ts'
 import type { ViewProps } from '../App.tsx'
 import { Bars, Card, Columns, CountyMap, GapChart, Heat, LineChart, type MapPoint, type TableSpec } from '../components/charts.tsx'
 import { AreaTable, Flags, KPI, Kpis, Page, Status, drill, statusOf, type Area, type AreaCol, type Base, type M } from '../components/ui.tsx'
@@ -125,9 +125,26 @@ export function Attendance({ params }: ViewProps) {
 // ---------- Exams and learning gaps ----------
 type Subject = { subject: string; passRate: number | null; passGirls: number | null; passBoys: number | null; average: number | null }
 type Cell = { grade: number; subject: string; passRate: number | null }
+type Waec = { year: string | null; rows: { exam: string; name: string; sat: number; passed: number; passRate: number | null; passGirls: number | null; passBoys: number | null; creditRate: number | null }[]; years: ({ label: string } & Record<string, any>)[]; areas: Area[] }
+// Each exam keeps its color whichever exams are shown.
+const EXAM_COLOR: Record<string, string> = { LPSCE: 'var(--c1)', LJHSCE: 'var(--c2)', WASSCE: 'var(--c3)' }
+function waecCards(w: Waec) {
+  const shown = NATIONAL_EXAMS.filter((e) => w.years.some((y) => y[e.code] != null)), credit = w.rows.find((r) => r.creditRate != null)
+  return <div class="grid">
+    <Card title={w.year ? `National exams (WAEC), ${w.year}` : 'National exams (WAEC)'} note="Held once a year. This is the latest sitting up to the chosen term.">
+      {w.rows.length ? <><div class="scroll" tabIndex={0}><table><thead><tr><th scope="col">Exam</th>{['Sat', 'Pass rate', 'Girls', 'Boys'].map((h) => <th scope="col" class="num">{h}</th>)}</tr></thead>
+        <tbody>{w.rows.map((r) => <tr><th scope="row">{r.exam}<small>Grade {NATIONAL_EXAMS.find((e) => e.code === r.exam)!.grade}</small></th><td class="num">{fmt(r.sat)}</td><td class="num"><b>{fmt(r.passRate, 'pct')}</b></td><td class="num">{fmt(r.passGirls, 'pct')}</td><td class="num">{fmt(r.passBoys, 'pct')}</td></tr>)}</tbody></table></div>
+        {credit && <p class="saved credit"><b>{fmt(credit.creditRate, 'pct')}</b> of WASSCE candidates earned five or more credits, including English and Mathematics.</p>}</>
+        : <p class="empty">No national exam results for this selection. They cover grades 6, 9 and 12.</p>}
+    </Card>
+    {shown.length > 0 && <Card title="National exam pass rate by year" table={{ cols: [{ key: 'label', label: 'School year' }, ...shown.map((e) => ({ key: e.code, label: e.name, fmt: 'pct' as Fmt }))], rows: w.years }}>
+      <LineChart label="National exam pass rate by year" labels={w.years.map((y) => y.label)} f="pct" series={shown.map((e) => ({ name: e.name, color: EXAM_COLOR[e.code], values: w.years.map((y) => y[e.code]) }))} />
+    </Card>}
+  </div>
+}
 export function Exams({ params }: ViewProps) {
   return (
-    <Page title={() => 'Exams and learning gaps'} load={useView<Base & Kinds & { subjects: Subject[]; grid: Cell[] }>('exams', params)} report="exams" params={params}>
+    <Page title={() => 'Exams and learning gaps'} load={useView<Base & Kinds & { subjects: Subject[]; grid: Cell[]; waec: Waec }>('exams', params)} report="exams" params={params}>
       {(d) => {
         const grades = [...new Set(d.grid.map((g) => g.grade))].sort((a, b) => a - b)
         const spread = (rows: Named[], hi: string, lo: string) => { const a = rows.find((r) => r.name === hi)?.passRate, b = rows.find((r) => r.name === lo)?.passRate; return a != null && b != null ? Math.round((a - b) * 10) / 10 : null }
@@ -143,8 +160,10 @@ export function Exams({ params }: ViewProps) {
               {trendCard(d, 'passRate', 'Pass rate over time', 'pct', TARGETS.passRate)}
             </div>
           </div>
-          {d.areas.length > 0 && <Card wide title={`Results by ${levelWord(d.areas)}`} note="The gap is the girls' pass rate minus the boys' pass rate, in points."><AreaTable rows={d.areas} path="/exams" params={params} cols={[{ key: 'passRate', label: 'Pass rate', f: 'pct', flag: 'passRate' }, { key: 'passGirls', label: 'Girls', f: 'pct' }, { key: 'passBoys', label: 'Boys', f: 'pct' }, { key: 'genderGap', label: 'Gap', f: 'gap' }, { key: 'average', label: 'Average mark', f: 'dec' }]} /></Card>}
-          {compare(gap && gap > 0 ? `Rural schools are ${gap} points behind urban schools` : 'Results by type of school', [['Setting', d.setting], ['Ownership', d.ownership]], 'passRate', 'pct', TARGETS.passRate)}
+          {d.areas.length > 0 && <Card wide title={`Semester results by ${levelWord(d.areas)}`} note="The gap is the girls' pass rate minus the boys' pass rate, in points."><AreaTable rows={d.areas} path="/exams" params={params} cols={[{ key: 'passRate', label: 'Pass rate', f: 'pct', flag: 'passRate' }, { key: 'passGirls', label: 'Girls', f: 'pct' }, { key: 'passBoys', label: 'Boys', f: 'pct' }, { key: 'genderGap', label: 'Gap', f: 'gap' }, { key: 'average', label: 'Average mark', f: 'dec' }]} /></Card>}
+          {waecCards(d.waec)}
+          {d.waec.areas.length > 0 && d.waec.rows.length > 0 && <Card wide title={`National exam pass rate by ${levelWord(d.waec.areas)}`}><AreaTable rows={d.waec.areas} path="/exams" params={params} cols={NATIONAL_EXAMS.filter((e) => d.waec.rows.some((r) => r.exam === e.code)).map((e) => ({ key: e.code, label: e.code, f: 'pct' }))} /></Card>}
+          {compare(gap && gap > 0 ? `Rural schools are ${gap} points behind urban schools in semester exams` : 'Semester results by type of school', [['Setting', d.setting], ['Ownership', d.ownership]], 'passRate', 'pct', TARGETS.passRate)}
         </>
       }}
     </Page>
@@ -199,7 +218,7 @@ export function Teachers({ params }: ViewProps) {
 
 // ---------- One school ----------
 type Profile = { id: number; emis_code: string; ownership: string; setting: string; district: string; county: string; lowest_grade: number; highest_grade: number; classrooms: number | null; water: number | null; toilets: number | null; electricity: number | null }
-type SchoolData = Omit<Base, 'areas'> & Grades & Months & Reasons & { profile: Profile; flags: FlagKey[]; county: M; subjects: Subject[]; canEdit: boolean }
+type SchoolData = Omit<Base, 'areas'> & Grades & Months & Reasons & { profile: Profile; flags: FlagKey[]; county: M; subjects: Subject[]; waec: Waec; canEdit: boolean }
 export function School({ params }: ViewProps) {
   const load = useView<SchoolData>('school', params)
   const yes = (v: number | null) => (v == null ? 'Not recorded' : v ? 'Yes' : 'No')
@@ -224,6 +243,7 @@ export function School({ params }: ViewProps) {
             <Card title="Girls and boys" note="Pass rate in each subject." table={{ cols: [{ key: 'subject', label: 'Subject' }, { key: 'passGirls', label: 'Girls', fmt: 'pct' }, { key: 'passBoys', label: 'Boys', fmt: 'pct' }], rows: d.subjects }}><GapChart rows={d.subjects.map((x) => ({ name: x.subject, girls: x.passGirls, boys: x.passBoys }))} /></Card>
             {reasonCard(d.reasons, d.gradeLabel !== 'All grades')}
           </div>
+          {d.profile.highest_grade >= 6 && waecCards(d.waec)}
           <Card wide title="Results by grade"><div class="scroll" tabIndex={0}><table><thead><tr><th scope="col">Grade</th>{['Girls', 'Boys', 'Attendance', 'Pass rate', 'Dropout rate'].map((h) => <th scope="col" class="num">{h}</th>)}</tr></thead>
             <tbody>{d.grades.map((g) => <tr><th scope="row">{g.label}</th><td class="num">{fmt(g.girls)}</td><td class="num">{fmt(g.boys)}</td><td class="num">{fmt(g.attendance, 'pct')}</td><td class="num">{g.grade === 0 ? 'No exams' : fmt(g.passRate, 'pct')}</td><td class="num">{fmt(g.dropoutRate, 'pct')}</td></tr>)}</tbody></table></div></Card>
         </>

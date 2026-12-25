@@ -3,7 +3,7 @@
 //        npm run seed -- --reset (deletes the sample database first; refuses on a real one)
 import { existsSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { REASONS, SUBJECTS, termMonths } from '../shared/config.ts'
+import { NATIONAL_EXAMS, REASONS, SUBJECTS, termMonths } from '../shared/config.ts'
 import { COUNTY_SHAPES, unproject } from '../shared/map.ts'
 import { DEMO_PASSWORD } from './app.ts'
 import { hashPassword } from './auth.ts'
@@ -47,7 +47,7 @@ export async function seed(db: DB, scale = 1) {
     const termList = db.prepare('SELECT * FROM terms ORDER BY seq').all() as Term[]
     const counties = db.prepare('SELECT * FROM counties').all() as { id: number; code: string; name: string }[]
     const ins = (t: string, n: number) => db.prepare(`INSERT INTO ${t} VALUES (${Array(n).fill('?').join(',')})`)
-    const iSchool = ins('schools', 14), iEnroll = ins('enrollment', 10), iAtt = ins('attendance', 6), iExam = ins('exams', 10), iTeach = ins('teachers', 7), iWhy = ins('dropout_reasons', 4)
+    const iSchool = ins('schools', 14), iEnroll = ins('enrollment', 10), iAtt = ins('attendance', 6), iExam = ins('exams', 10), iTeach = ins('teachers', 7), iWhy = ins('dropout_reasons', 4), iWaec = ins('national_exams', 9)
     let sid = 0
 
     for (const c of counties) {
@@ -101,6 +101,12 @@ export async function seed(db: DB, scale = 1) {
               const gs = int((girls - dg) * 0.97), bs = int((boys - dbo) * 0.97), pg = pass(gap), pb = pass(0)
               iExam.run(sid, t.id, g, sub, gs, bs, Math.min(gs, int(gs * pg)), Math.min(bs, int(bs * pb)), Math.round((42 + pg * 40) * 10) / 10, Math.round((42 + pb * 40) * 10) / 10)
             }
+          }
+          if (t.semester === 2) for (const e of NATIONAL_EXAMS.filter((x) => x.grade >= low && x.grade <= top)) {
+            const all = size * (1.2 - e.grade * 0.055) * 0.9, gs = int(all * 0.48), bs = int(all * 0.52), hard = { LPSCE: 0.32, LJHSCE: 0.26, WASSCE: 0.02 }[e.code]!
+            const passed = (sat: number, gap: number) => Math.min(sat, int(sat * clamp(0.3 + lv * 0.45 + hard + gap + bell() * 0.08, 0.05, 1)))
+            const gp = passed(gs, -0.03), bp = passed(bs, 0), credit = (p: number) => (e.code === 'WASSCE' ? int(p * 0.16 * lv * (1 + bell())) : null)
+            iWaec.run(sid, t.id, e.code, gs, bs, gp, bp, credit(gp), credit(bp))
           }
           const n = Math.max(2, int(pupils / (27 + (1 - lv) * 32 + bell() * 5)))
           const women = int(n * clamp((urban ? 0.32 : 0.18) + bell() * 0.1, 0, 0.8))

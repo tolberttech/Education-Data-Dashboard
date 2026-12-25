@@ -1,5 +1,5 @@
 import { readSheet } from 'read-excel-file/node'
-import { KINDS, MONTHS, OWNERSHIP, REASONS, SETTINGS, SUBJECTS, canUpload, gradeName, termMonths, type Kind } from '../shared/config.ts'
+import { KINDS, MONTHS, NATIONAL_EXAMS, OWNERSHIP, REASONS, SETTINGS, SUBJECTS, canUpload, gradeName, termMonths, type Kind } from '../shared/config.ts'
 import { HttpError, type User } from './auth.ts'
 import { audit, type DB, type Term } from './db.ts'
 import { dataChanged, inScope, readFilter, schoolRows, terms, type SchoolRow } from './metrics.ts'
@@ -78,6 +78,7 @@ const TABLE: Record<Kind, { table: string; cols: string[]; keys: number }> = {
   enrollment: { table: 'enrollment', cols: ['school_id', 'term_id', 'grade', 'enrolled_girls', 'enrolled_boys', 'repeaters', 'dropouts_girls', 'dropouts_boys', 'transfers_in', 'transfers_out'], keys: 3 },
   attendance: { table: 'attendance', cols: ['school_id', 'term_id', 'month', 'grade', 'days_expected', 'days_present'], keys: 4 },
   exams: { table: 'exams', cols: ['school_id', 'term_id', 'grade', 'subject', 'girls_sat', 'boys_sat', 'girls_passed', 'boys_passed', 'girls_average', 'boys_average'], keys: 4 },
+  national_exams: { table: 'national_exams', cols: ['school_id', 'term_id', 'exam', 'girls_sat', 'boys_sat', 'girls_passed', 'boys_passed', 'girls_credit', 'boys_credit'], keys: 3 },
   teachers: { table: 'teachers', cols: ['school_id', 'term_id', 'teachers_female', 'teachers_male', 'qualified', 'days_expected', 'days_present'], keys: 2 },
   dropout_reasons: { table: 'dropout_reasons', cols: ['school_id', 'term_id', 'reason', 'pupils'], keys: 3 },
   schools: { table: 'schools', cols: ['emis_code', 'name', 'district_id', 'ownership', 'setting', 'lowest_grade', 'highest_grade', 'latitude', 'longitude', 'classrooms', 'water', 'toilets', 'electricity'], keys: 1 },
@@ -195,6 +196,21 @@ export function prepare(db: DB, user: User, kind: Kind, table: Cell[][]): Prepar
         if (ga != null && (ga < 0 || ga > 100)) fail('Enter a mark from 0 to 100.', 'girls_average')
         if (ba != null && (ba < 0 || ba > 100)) fail('Enter a mark from 0 to 100.', 'boys_average')
         values = [...key, grade, subject ?? '', gs, bs, gp, bp, ga, ba]
+      } else if (kind === 'national_exams') {
+        const exam = NATIONAL_EXAMS.find((e) => norm(e.code) === norm(get('exam')))
+        if (!exam) fail(`Use one of: ${NATIONAL_EXAMS.map((e) => e.code).join(', ')}.`, 'exam')
+        else if (exam.grade < school.lowest_grade || exam.grade > school.highest_grade) fail(`${school.name} does not teach ${gradeName(exam.grade)}.`, 'exam')
+        if (term && term.semester !== 2) fail(`National exams go under Semester 2. Use ${term.year_start}-S2.`, 'term')
+        const [gs, bs, gp, bp] = ['girls_sat', 'boys_sat', 'girls_passed', 'boys_passed'].map(n)
+        // An empty credit cell means "not reported", which is different from none.
+        const [gc, bc] = ['girls_credit', 'boys_credit'].map((k) => (blankCell(get(k)) ? null : n(k)))
+        if (gs != null && gp != null && gp > gs) fail('More girls passed than sat.', 'girls_passed')
+        if (bs != null && bp != null && bp > bs) fail('More boys passed than sat.', 'boys_passed')
+        if (exam && exam.code !== 'WASSCE' && (gc != null || bc != null)) fail('Credits are only for WASSCE. Leave this empty.', gc != null ? 'girls_credit' : 'boys_credit')
+        else if ((gc == null) !== (bc == null)) fail('Enter credits for both girls and boys, or for neither.', gc == null ? 'girls_credit' : 'boys_credit')
+        if (gc != null && gp != null && gc > gp) fail('More girls earned credits than passed.', 'girls_credit')
+        if (bc != null && bp != null && bc > bp) fail('More boys earned credits than passed.', 'boys_credit')
+        values = [...key, exam?.code ?? '', gs, bs, gp, bp, gc, bc]
       } else if (kind === 'teachers') {
         const [w, m, q, e, p] = ['teachers_female', 'teachers_male', 'qualified', 'days_expected', 'days_present'].map(n)
         if (w != null && m != null && q != null && q > w + m) fail('There are more qualified teachers than teachers.', 'qualified')
@@ -255,6 +271,7 @@ export function templateRows(db: DB, user: User, kind: Kind, q: Record<string, u
   const cols = KINDS[kind].cols
   if (kind === 'schools') return [cols.map((c) => c.key)]
   const f = readFilter(db, user, q)
+  if (kind === 'national_exams' && f.term.semester !== 2) throw new HttpError(400, 'National exams go under Semester 2. Choose a Semester 2 term.')
   const range = db.prepare('SELECT lowest_grade lo, highest_grade hi FROM schools WHERE id = ?')
   const blanks = cols.filter((c) => c.type !== 'id').map(() => null)
   const rows: Value[][] = [['school_name', ...cols.map((c) => c.key)]]
@@ -264,6 +281,7 @@ export function templateRows(db: DB, user: User, kind: Kind, q: Record<string, u
     const start = [s.name, s.emis, f.term.code]
     if (kind === 'teachers') rows.push([...start, ...blanks])
     else if (kind === 'dropout_reasons') for (const r of REASONS) rows.push([...start, r, ...blanks])
+    else if (kind === 'national_exams') for (const e of NATIONAL_EXAMS.filter((e) => grades.includes(e.grade))) rows.push([...start, e.code, ...blanks])
     else if (kind === 'enrollment') for (const g of grades) rows.push([...start, g || 'ECE', ...blanks])
     else if (kind === 'attendance') for (const m of termMonths(f.term.semester)) for (const g of grades) rows.push([...start, MONTHS[m - 1], g || 'ECE', ...blanks])
     else for (const g of grades.filter(Boolean)) for (const sub of SUBJECTS) rows.push([...start, g, sub, ...blanks])
